@@ -1,0 +1,5 @@
+---
+- hosts: node_exporter
+  become: true
+  roles:
+    - /home/ubuntu/monitoring/my_tool/node-exporter

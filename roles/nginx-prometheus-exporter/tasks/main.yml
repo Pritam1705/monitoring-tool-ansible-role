@@ -1,0 +1,51 @@
+---
+- name: Download nginx-prometheus-exporter tarball
+  ansible.builtin.get_url:
+    url: "https://github.com/nginxinc/nginx-prometheus-exporter/releases/download/v1.1.0/nginx-prometheus-exporter_1.1.0_linux_amd64.tar.gz"
+    dest: "/tmp/nginx-prometheus-exporter.tar.gz"
+    mode: '0644'
+
+- name: Extract nginx-prometheus-exporter
+  ansible.builtin.unarchive:
+    src: "/tmp/nginx-prometheus-exporter.tar.gz"
+    dest: "/tmp/"
+    remote_src: yes
+
+- name: Move binary to /usr/local/bin
+  ansible.builtin.copy:
+    src: "/tmp/nginx-prometheus-exporter"
+    dest: "/usr/local/bin/nginx-prometheus-exporter"
+    mode: '0755'
+    remote_src: yes
+
+- name: Create nginx-prometheus-exporter user
+  ansible.builtin.user:
+    name: nginx-prometheus-exporter
+    shell: /bin/false
+    system: yes
+
+- name: Deploy systemd service file
+  ansible.builtin.template:
+    src: "nginx-prometheus-exporter.service.j2"
+    dest: "/etc/systemd/system/nginx-prometheus-exporter.service"
+    mode: "0644"
+
+- name: Reload systemd daemon
+  ansible.builtin.systemd:
+    daemon_reload: yes
+
+- name: Enable nginx-prometheus-exporter service
+  ansible.builtin.systemd:
+    name: nginx-prometheus-exporter
+    enabled: yes
+
+- name: Start nginx-prometheus-exporter service
+  ansible.builtin.systemd:
+    name: nginx-prometheus-exporter
+    state: started
+
+- name: Ensure nginx-prometheus-exporter service is running
+  ansible.builtin.systemd:
+    name: nginx-prometheus-exporter
+    state: started
+

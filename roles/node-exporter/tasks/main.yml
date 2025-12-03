@@ -1,0 +1,69 @@
+---
+# Install unzip
+- name: Install unzip (Debian)
+  apt:
+    name: unzip
+    state: present
+    update_cache: yes
+  when: ansible_os_family == "Debian"
+
+- name: Install unzip (RedHat)
+  yum:
+    name: unzip
+    state: present
+  when: ansible_os_family == "RedHat"
+
+# Create system user
+- name: Create node_exporter user
+  user:
+    name: "{{ node_exporter_user }}"
+    shell: /usr/sbin/nologin
+    system: yes
+    create_home: no
+
+# Download
+- name: Download Node Exporter
+  get_url:
+    url: "https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}/node_exporter-{{ node_exporter_version }}.linux-amd64.tar.gz"
+    dest: "{{ node_exporter_download_dir }}/node_exporter.tar.gz"
+    mode: '0644'
+
+# Extract
+- name: Extract Node Exporter
+  unarchive:
+    src: "{{ node_exporter_download_dir }}/node_exporter.tar.gz"
+    dest: "{{ node_exporter_extract_dir }}"
+    remote_src: yes
+    list_files: yes
+  register: extracted_files
+
+# Auto-detect extracted folder
+- name: Find extracted folder
+  set_fact:
+    node_exporter_folder: "{{ node_exporter_extract_dir }}/{{ extracted_files.files[0].split('/')[0] }}"
+
+# Copy binary
+- name: Copy Node Exporter binary
+  copy:
+    src: "{{ node_exporter_folder }}/node_exporter"
+    dest: "{{ node_exporter_install_dir }}/node_exporter"
+    owner: "{{ node_exporter_user }}"
+    group: "{{ node_exporter_user }}"
+    mode: '0755'
+    remote_src: yes
+
+# Create systemd service
+- name: Create systemd service file
+  template:
+    src: node_exporter.service.j2
+    dest: /etc/systemd/system/node_exporter.service
+  notify: restart node_exporter
+
+# Enable + start
+- name: Enable and start Node Exporter
+  systemd:
+    name: node_exporter
+    enabled: yes
+    state: started
+    daemon_reload: yes
+

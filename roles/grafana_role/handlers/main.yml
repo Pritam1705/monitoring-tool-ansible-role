@@ -1,0 +1,5 @@
+---
+- name: restart grafana service
+  service:
+    name: "{{ grafana_service_name }}"
+    state: restarted

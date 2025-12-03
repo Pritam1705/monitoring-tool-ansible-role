@@ -1,0 +1,4 @@
+[Prometheus]
+localhost ansible_connection=local
+
+

@@ -1,0 +1,46 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+
+  - job_name: 'node_exporter'
+    static_configs:
+      - targets:
+          - '10.0.8.59:9100'
+          - '10.0.10.194:9100'
+          - '10.0.12.138:9100'
+          - '10.0.9.239:9100'
+          - '10.0.0.55:9100'
+  - job_name: 'cadvisor'
+    static_configs:
+      - targets:
+          - '10.0.8.59:8085'
+          - '10.0.10.194:8087'
+          - '10.0.12.138:8085'
+          - '10.0.9.239:8085'
+  - job_name: 'nginx-exporter'
+    static_configs:
+      - targets: ["10.0.0.55:9113"]
+  # ------------------------------
+  # Blackbox for 10.0.8.59
+  # ------------------------------
+  - job_name: 'blackbox_10_0_8_59'
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - https://staging-core-temp.credissuer.com
+          - https://staging-main-api.credissuer.com
+          - https://staging-temp.credissuer.com
+          - https://staging-temp-verifier.credissuer.com
+          - https://staging-temp-mycerts.credissuer.com
+          - https://staging-opt-temp.credissuer.com 
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 10.0.0.55:9115
+

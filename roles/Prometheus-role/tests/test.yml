@@ -1,0 +1,5 @@
+---
+- hosts: Prometheus
+  become: true
+  roles:
+    - /home/ubuntu/monitoring/my_tool/Prometheus-role

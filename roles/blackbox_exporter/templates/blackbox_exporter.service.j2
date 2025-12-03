@@ -1,0 +1,13 @@
+[Unit]
+Description=Prometheus Blackbox Exporter
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User={{ blackbox_exporter_user }}
+ExecStart={{ blackbox_exporter_install_dir }}/blackbox_exporter --config.file={{ blackbox_exporter_config_dir }}/blackbox.yml
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+
