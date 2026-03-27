@@ -1,4 +1,4 @@
-# o11y-docker-compose
+docker-compose
 
 A small, local observability stack created with Docker Compose. This repository includes VictoriaMetrics, Grafana, Loki, vmalert, and optional agents (vmagent, fluent-bit, node-exporter).
 
