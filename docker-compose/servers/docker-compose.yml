@@ -1,0 +1,205 @@
+services:
+  #  Metrics collector.
+  #  It scrapes targets defined in --promscrape.config
+  #  And forward them to --remoteWrite.url
+  vmagent:
+    container_name: vmagent
+    image: victoriametrics/vmagent:v1.132.0
+    depends_on:
+      - "victoriametrics"
+    ports:
+      - 8429:8429
+    volumes:
+      - vmagentdata:/vmagentdata
+      - ./vmagent/vmagent.yml:/etc/vmagent/vmagent.yml
+    command:
+      - "--promscrape.config=/etc/vmagent/vmagent.yml"
+      - "--remoteWrite.url=http://${VICTORIA_METRICS_HOST}:8428/api/v1/write"
+      - "--remoteWrite.label=instance=${HOST_NAME}"
+    networks:
+      - o11y-net
+    restart: always
+
+  node-exporter:
+    image: prom/node-exporter:v1.10.2
+    container_name: node-exporter
+    restart: unless-stopped
+    uts: host
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    ports:
+      - "9100:9100"
+    networks:
+      - o11y-net
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:0.55.1
+    container_name: cadvisor
+    restart: unless-stopped
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    ports:
+      - "8080:8080"
+    privileged: true
+    devices:
+      - /dev/kmsg
+    networks:
+      - o11y-net
+
+  fluent-bit:
+    image: fluent/fluent-bit:4.2.1
+    container_name: fluent-bit
+    restart: unless-stopped
+    user: root
+    ports:
+      - 24224:24224
+    volumes:
+      - ./fluentbit/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf
+      - ./fluentbit/modify-name.lua:/fluent-bit/etc/modify-name.lua
+      - /var/log:/var/log:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - HOST_NAME=${HOST_NAME}
+      - LOKI_HOST=${LOKI_HOST}
+    networks:
+      - o11y-net
+
+  # VictoriaMetrics instance, a single process responsible for
+  # storing metrics and serve read requests.
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.132.0
+    container_name: victoriametrics
+    restart: unless-stopped
+    ports:
+      - 8428:8428
+    volumes:
+      - victoriametrics-storage:/victoria-metrics-data
+    networks:
+      - o11y-net
+    command:
+      - '-storageDataPath=/victoria-metrics-data'
+      - '-httpListenAddr=:8428'
+      - '-retentionPeriod=7d'
+      - "--vmalert.proxyURL=http://vmalert:8880"
+
+  # Grafana-011y
+  grafana:
+    image: grafana/grafana:12.3.1
+    container_name: grafana
+    restart: always
+    user: "0:0" 
+    ports:
+      - "3000:3000"
+    volumes:
+      - /data/grafana-storage:/var/lib/grafana
+      - ./grafana/provisioning/datasources/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml
+      - ./grafana/provisioning/dashboards/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+      - o11y-net
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_LIVE_ENABLED=false
+    depends_on:
+      - victoriametrics
+
+  # vmalert executes alerting and recording rules
+  vmalert:
+    container_name: vmalert
+    image: victoriametrics/vmalert:v1.132.0
+    depends_on:
+      - "victoriametrics"
+      - "alertmanager"
+    ports:
+      - 8880:8880
+    volumes:
+      - ./alerts:/etc/alerts
+    command:
+      - "--datasource.url=http://victoriametrics:8428/"
+      - "--remoteRead.url=http://victoriametrics:8428/"
+      - "--remoteWrite.url=http://vmagent:8429/"
+      - "--notifier.url=http://alertmanager:9093/"
+      - "--rule=/etc/alerts/container/*.yaml"
+      - "--rule=/etc/alerts/node/*.yaml"
+      # display source of alerts in grafana
+      - "--external.url=http://grafana:3000" #grafana outside container
+      - '--external.alert.source=explore?orgId=1&left={"datasource":"VictoriaMetrics","queries":[{"expr":{{.Expr|jsonEscape|queryEscape}},"refId":"A"}],"range":{"from":"{{ .ActiveAt.UnixMilli }}","to":"now"}}'
+    networks:
+      - o11y-net
+    restart: always
+
+  # alertmanager receives alerting notifications from vmalert
+  # and distributes them according to --config.file.
+  alertmanager:
+    container_name: alertmanager
+    image: prom/alertmanager:v0.28.0
+    volumes:
+      - ./alertmanager/alertmanager.yml:/config/alertmanager.yml
+      - ./alertmanager/templates:/config/templates
+    command:
+      - "--config.file=/config/alertmanager.yml"
+    ports:
+      - 9093:9093
+    networks:
+      - o11y-net
+    restart: always
+
+  # Grafana loki to receives logs
+  loki:
+    image: grafana/loki:3.6.0
+    user: "0:0"
+    container_name: loki
+    restart: always
+    ports:
+      - "3100:3100"
+    volumes:
+      - /data/loki-storage:/loki
+      - ./loki/loki.yml:/etc/loki/local-config.yml
+    networks:
+      - o11y-net
+    command: 
+      - "-config.file=/etc/loki/local-config.yml"
+
+# Persistent volumes-011y
+volumes:
+  grafana-storage:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/grafana-storage
+      o: bind
+  victoriametrics-storage:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/victoriametrics-storage
+      o: bind
+  vmagentdata:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/vmagentdata
+      o: bind
+  loki-storage:
+    driver: local
+    driver_opts:
+      type: none
+      device: /data/loki-storage
+      o: bind
+
+# Dedicated network-011y
+networks:
+  o11y-net:
+    driver: bridge

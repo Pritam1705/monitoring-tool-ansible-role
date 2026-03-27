@@ -1,0 +1,15 @@
+groups:
+- name: vm-container-alerts
+  rules:
+  - alert: ContainerOOMKilled
+    expr: increase(container_oom_events_total[5m]) > 0
+    for: 0m
+    labels:
+      severity: critical
+    annotations:
+      summary: "Container OOM killed on {{ $labels.instance }}"
+      description: |
+        A container was OOM killed.
+        Host (VM): {{ $labels.instance }}
+        Container: {{ $labels.container_label_name }}
+        Image: {{ $labels.image }}

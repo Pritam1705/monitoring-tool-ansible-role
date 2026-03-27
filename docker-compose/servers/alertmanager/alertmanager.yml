@@ -1,0 +1,32 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  group_wait: 1m
+  group_interval: 5m
+  repeat_interval: 60m
+  receiver: email-receiver
+  group_by:
+  - alertname
+  - severity
+  - pod 
+  - host
+  routes:
+    - matchers:
+        - alert = "kubernetes"
+        - severity =~ "warning|critical"
+      receiver: email-receiver
+      continue: true 
+receivers:
+  - name: email-receiver
+    email_configs:
+      - to: ''
+        from: ''
+        smarthost: ''
+        auth_username: ''
+        auth_password: ''
+        require_tls: true
+        send_resolved: true
+        headers:
+          subject: '{{ .CommonAnnotations.title }}'
+        html: '{{ template "email.tmpl" . }}'

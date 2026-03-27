@@ -1,0 +1,64 @@
+version: '3.8'
+
+services:
+  node-exporter:
+    image: prom/node-exporter:v1.10.2
+    container_name: node-exporter
+    restart: unless-stopped
+    uts: host
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    ports:
+      - "9100:9100"
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:0.55.1
+    container_name: cadvisor
+    restart: unless-stopped
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    privileged: true
+    devices:
+      - /dev/kmsg
+
+  vmagent:
+    image: victoriametrics/vmagent:v1.132.0
+    container_name: vmagent
+    restart: unless-stopped
+    depends_on:
+      - node-exporter
+      - cadvisor
+    volumes:
+      - ./vmagent/vmagent.yml:/etc/vmagent/vmagent.yml
+    command:
+      - "--promscrape.config=/etc/vmagent/vmagent.yml"
+      - "--remoteWrite.url=http://${VICTORIA_METRICS_HOST}:8428/api/v1/write"
+      - "--remoteWrite.label=instance=${HOST_NAME}"
+
+  fluent-bit:
+    image: fluent/fluent-bit:4.2.1
+    container_name: fluent-bit
+    restart: unless-stopped
+    user: root
+    ports:
+      - 24224:24224
+    volumes:
+      - ./fluentbit/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf
+      - ./fluentbit/modify-name.lua:/fluent-bit/etc/modify-name.lua
+      - /var/log:/var/log:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - HOST_NAME=${HOST_NAME}
+      - LOKI_HOST=${LOKI_HOST}
